@@ -4,6 +4,15 @@ A working customer-success operating system built around [Browse AI](https://www
 
 Built by [Eli Agbodovie](https://www.linkedin.com/in/eli-agbodovie) as the day-one blueprint for an AI-native Customer Success role: agents on the operational layer, human time on judgment, relationships, and growth.
 
+## Quick start (5 minutes, no coding)
+
+1. Get an n8n instance — [n8n.cloud](https://n8n.io) free trial, or self-host with one command: `docker run -it --rm -p 5678:5678 n8nio/n8n`
+2. In n8n: **Workflows → Import from File** — import each JSON from [`workflows/`](workflows/). That's it; they appear as visual flowcharts you can read node by node.
+3. Replace `YOUR_NTFY_TOPIC` with a topic name of your choice and install the free [ntfy](https://ntfy.sh) app to receive alerts (or swap the last node for Slack/email).
+4. In Browse AI: any robot → **Integrate → Webhooks** → paste the monitor-feed workflow's webhook URL.
+
+If you'd rather just look: the [README below](#the-idea) and the diagram explain the whole system without running anything.
+
 ## The idea
 
 Most CS functions are reactive: churn is discovered at the 11th hour, renewals get attention when the calendar forces it, and nobody hears about a data-quality issue until the customer is already angry. Every one of those failures is a **detection problem** — and detection is exactly what robots are good at.

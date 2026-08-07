@@ -1,0 +1,7 @@
+Account,Website,Segment,ARR (from Attio),Renewal Date,Last Touch,Days Since Touch,Urgency (R/Y/G),Careers Page (robot target),News/Press (robot target),Usage Trend (PostHog),Power Users (PostHog),Primary Contact (Attio),Phone (Attio),Next Action,Notes
+RE/MAX,remax.com,Real Estate,TBD - pull from Attio,TBD,never contacted,,RED,https://www.remax.com/careers,https://news.remax.com,TBD - PostHog hook ready,TBD,TBD,TBD,Month-1 intro call + robot setup review,EXAMPLE ROW - seeded from Browse AI public logo wall
+Ray White,raywhite.com,Real Estate,TBD - pull from Attio,TBD,never contacted,,RED,https://www.raywhite.com/careers,https://www.raywhite.com/news,TBD,TBD,TBD,TBD,Month-1 intro call,EXAMPLE ROW
+METRO,metro.ca,Grocery / Food Retail,TBD - pull from Attio,TBD,never contacted,,RED,https://corpo.metro.ca/en/careers.html,https://corpo.metro.ca/en/media-room.html,TBD,TBD,TBD,TBD,Month-1 intro call,EXAMPLE ROW - price/product monitoring use case
+Zapier,zapier.com,Automation SaaS,TBD - pull from Attio,TBD,never contacted,,RED,https://zapier.com/jobs,https://zapier.com/blog,TBD,TBD,TBD,TBD,Month-1 intro call,EXAMPLE ROW - also an integration partner
+Salesforce,salesforce.com,Enterprise SaaS,TBD - pull from Attio,TBD,never contacted,,RED,https://careers.salesforce.com,https://www.salesforce.com/news,TBD,TBD,TBD,TBD,Month-1 intro call,EXAMPLE ROW
+Amazon,amazon.com,E-Commerce,TBD - pull from Attio,TBD,never contacted,,RED,https://www.amazon.jobs,https://press.aboutamazon.com,TBD,TBD,TBD,TBD,Month-1 intro call,EXAMPLE ROW - e-commerce monitoring flagship use case

@@ -1,0 +1,86 @@
+{
+  "name": "Browse AI \u2014 Robot Monitor Feed",
+  "nodes": [
+    {
+      "id": "wh-feed",
+      "name": "Browse AI Webhook In",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "browseai-monitor",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "notes": "Point Browse AI robot webhooks (taskFinishedSuccessfully + taskCapturedDataChanged) at this URL."
+    },
+    {
+      "id": "code-feed",
+      "name": "Normalize Robot Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Normalize a Browse AI webhook event into a phone alert.\nconst input = $input.first().json;\nconst b = input.body || input || {};\nconst task = b.task || {};\nconst event = b.event || (task.status === 'successful' ? 'taskFinishedSuccessfully' : 'robot event');\nconst robotId = task.robotId || b.robotId || 'unknown robot';\nconst origin = (task.inputParameters && task.inputParameters.originUrl) || (task.inputParameters && task.inputParameters.capterra_url) || '';\nconst changed = event === 'taskCapturedDataChanged';\nconst title = changed ? 'Browse AI: data CHANGED' : 'Browse AI: task finished';\nconst lines = ['Robot: ' + robotId, origin ? ('Target: ' + origin) : '', 'Event: ' + event].filter(Boolean);\nconst ntfyPayload = JSON.stringify({ topic: 'YOUR_NTFY_TOPIC', title: title, message: lines.join('\\n'), priority: changed ? 4 : 2, tags: [changed ? 'rotating_light' : 'white_check_mark'] });\nreturn [{ json: { event, robotId, origin, ntfyPayload } }];"
+      }
+    },
+    {
+      "id": "ntfy-feed",
+      "name": "Push Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://ntfy.sh",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.ntfyPayload }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Browse AI Webhook In": {
+      "main": [
+        [
+          {
+            "node": "Normalize Robot Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Robot Event": {
+      "main": [
+        [
+          {
+            "node": "Push Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Toronto"
+  },
+  "pinData": {}
+}

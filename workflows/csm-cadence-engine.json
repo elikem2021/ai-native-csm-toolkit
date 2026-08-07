@@ -1,0 +1,117 @@
+{
+  "name": "CSM Cadence Engine",
+  "nodes": [
+    {
+      "id": "sched-cad",
+      "name": "Daily 7:45am Scan",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "45 7 * * 1-5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "wh-touch",
+      "name": "Log Touch/Outreach/Reply",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        420
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "csm-touch",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "notes": "POST {account, action: touch|outreach|reply}."
+    },
+    {
+      "id": "code-cad",
+      "name": "Cadence Logic",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// CSM cadence: everyone contacted month 1; email -> 3-day no-reply -> phone call; urgency by days-since-touch.\n// DAY-ONE CONNECTOR: replace staticData state with Attio records/query (Bearer workspace key) for last-touch, notes, phone.\n// PostHog usage joins via Usage Signal Intake; Customer.io lifecycle sends trigger on urgency transitions.\nconst sd = $getWorkflowStaticData('global');\nsd.touches = sd.touches || {};\nsd.outreach = sd.outreach || {};\nconst ACCOUNTS = ['Example Account A','Example Account B','Example Account C'];\nconst input = $input.first().json;\nconst body = input.body || null;\nif (body && body.account) {\n  const a = body.account; const act = (body.action || 'touch');\n  const now = new Date().toISOString();\n  if (act === 'touch') sd.touches[a] = now;\n  if (act === 'outreach') { sd.outreach[a] = { sent: now, replied: false }; sd.touches[a] = now; }\n  if (act === 'reply') { if (sd.outreach[a]) sd.outreach[a].replied = true; sd.touches[a] = now; }\n  return [{ json: { ok: true, account: a, action: act, ntfyPayload: JSON.stringify({ topic: 'YOUR_NTFY_TOPIC', title: 'Cadence updated: ' + a, message: act + ' logged', priority: 2, tags: ['pencil'] }) } }];\n}\nconst now = Date.now(); const day = 86400000;\nconst rows = ACCOUNTS.map(a => {\n  const t = sd.touches[a] ? Math.floor((now - Date.parse(sd.touches[a])) / day) : null;\n  const o = sd.outreach[a];\n  const needsCall = o && !o.replied && ((now - Date.parse(o.sent)) / day) >= 3;\n  const urgency = t === null ? 'RED (never touched)' : t > 21 ? 'RED' : t > 10 ? 'YELLOW' : 'GREEN';\n  return { account: a, daysSinceTouch: t === null ? 'never' : t, urgency, needsCall };\n});\nconst calls = rows.filter(r => r.needsCall).map(r => 'CALL TODAY: ' + r.account + ' (no reply 3+ days)');\nconst lines = calls.concat(rows.map(r => '- ' + r.account + ': ' + r.urgency + ' (' + r.daysSinceTouch + 'd since touch)'));\nconst ntfyPayload = JSON.stringify({ topic: 'YOUR_NTFY_TOPIC', title: 'CSM Cadence: ' + (calls.length ? calls.length + ' call(s) due' : 'daily ranking'), message: lines.join('\\n'), priority: calls.length ? 5 : 3, tags: [calls.length ? 'telephone_receiver' : 'clipboard'] });\nreturn [{ json: { rows, calls, ntfyPayload } }];"
+      }
+    },
+    {
+      "id": "ntfy-cad",
+      "name": "Push Digest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://ntfy.sh",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.ntfyPayload }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Daily 7:45am Scan": {
+      "main": [
+        [
+          {
+            "node": "Cadence Logic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Touch/Outreach/Reply": {
+      "main": [
+        [
+          {
+            "node": "Cadence Logic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cadence Logic": {
+      "main": [
+        [
+          {
+            "node": "Push Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Toronto"
+  },
+  "pinData": {}
+}

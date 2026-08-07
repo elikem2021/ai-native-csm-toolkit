@@ -1,0 +1,86 @@
+{
+  "name": "CSM Usage Signal Intake (PostHog-ready)",
+  "nodes": [
+    {
+      "id": "wh-usage",
+      "name": "Usage Event In",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "csm-usage",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "notes": "PostHog-ready intake. Payload: {account, activeUsers, seats, events7d, topUser: {name, email, events}}."
+    },
+    {
+      "id": "code-usage",
+      "name": "Score + Draft Outreach",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Usage scoring: RYG by active/seats ratio; power-user detection drafts an invite email ready to send.\nconst b = ($input.first().json.body) || {};\nconst account = b.account || 'unknown account';\nconst active = Number(b.activeUsers || 0), seats = Number(b.seats || 0), events = Number(b.events7d || 0);\nconst ratio = seats > 0 ? active / seats : 0;\nconst status = ratio < 0.4 ? 'RED' : ratio < 0.7 ? 'YELLOW' : 'GREEN';\nconst tu = b.topUser || null;\nlet draft = '';\nif (tu && tu.events > 50) {\n  draft = 'DRAFT INVITE for power user ' + (tu.name || tu.email || '?') + ' @ ' + account + ':\\n\\n' +\n    'Subject: You are one of ' + account + \"'s top users\\n\\n\" +\n    'Hi ' + (tu.name || 'there') + ', I noticed you have been getting serious value out of the product (' + tu.events + ' runs this week). I am the customer success manager on your account - I would love 15 minutes to hear what you have built and where we can help you go further. Any time this week work?\\n\\n(3-day no-reply -> phone follow-up via Cadence Engine)';\n}\nconst lines = [account + ': ' + status + ' (' + active + '/' + seats + ' seats active, ' + events + ' events/7d)'].concat(draft ? [draft] : []);\nconst ntfyPayload = JSON.stringify({ topic: 'YOUR_NTFY_TOPIC', title: 'Usage signal: ' + account + ' -> ' + status, message: lines.join('\\n\\n'), priority: status === 'RED' ? 5 : 3, tags: [status === 'RED' ? 'rotating_light' : 'chart_with_upwards_trend'] });\nreturn [{ json: { account, status, ratio, draft, ntfyPayload } }];"
+      }
+    },
+    {
+      "id": "ntfy-usage",
+      "name": "Push Signal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://ntfy.sh",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.ntfyPayload }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Usage Event In": {
+      "main": [
+        [
+          {
+            "node": "Score + Draft Outreach",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score + Draft Outreach": {
+      "main": [
+        [
+          {
+            "node": "Push Signal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Toronto"
+  },
+  "pinData": {}
+}

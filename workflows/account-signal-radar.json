@@ -1,0 +1,180 @@
+{
+  "name": "CSM Account Signal Radar",
+  "nodes": [
+    {
+      "id": "sched-radar",
+      "name": "Weekday 8am Scan",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * 1-5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "wh-kick",
+      "name": "Manual Kick",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        500
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "radar-kick",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "notes": "POST here to run the radar on demand (live demos)."
+    },
+    {
+      "id": "code-targets",
+      "name": "Build Target List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// One entry per account signal source. Replace with your real book's careers/news/status pages.\nconst targets = [\n  { account: 'Voice of Customer', signal: 'Reddit mentions', kind: 'reddit-json', url: 'https://www.reddit.com/search.json?q=%22your-product%22&sort=new&limit=10' },\n  { account: 'Example Account A', signal: 'Careers page change (team expansion)', kind: 'html', url: 'https://example.com/careers' },\n  { account: 'Example Account B', signal: 'News/announcements change', kind: 'html', url: 'https://example.com/news' }\n];\nreturn targets.map(t => ({ json: t }));"
+      },
+      "notes": "For bot-protected targets, swap the plain fetch for a Browse AI robot run - same radar, industrial engine."
+    },
+    {
+      "id": "http-fetch",
+      "name": "Fetch Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "pageBody"
+            }
+          },
+          "timeout": 20000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "code-diff",
+      "name": "Diff vs Last Run + Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "language": "javaScript",
+        "jsCode": "// Compare each target's content against last run (workflow static data), emit signals.\nconst staticData = $getWorkflowStaticData('global');\nstaticData.hashes = staticData.hashes || {};\nstaticData.seenReddit = staticData.seenReddit || [];\nconst djb2 = (str) => { let h = 5381; for (let i = 0; i < str.length; i++) { h = ((h << 5) + h + str.charCodeAt(i)) | 0; } return String(h); };\nconst signals = [];\nfor (const item of $input.all()) {\n  const t = item.json;\n  const body = t.pageBody || '';\n  if (!body) { signals.push({ account: t.account, signal: t.signal, note: 'FETCH FAILED - check target' }); continue; }\n  if (t.kind === 'reddit-json') {\n    try {\n      const posts = (JSON.parse(body).data || {}).children || [];\n      const fresh = posts.map(p => p.data).filter(p => !staticData.seenReddit.includes(p.id));\n      fresh.slice(0, 5).forEach(p => signals.push({ account: t.account, signal: t.signal, note: (p.title || '').slice(0, 100) + ' (r/' + p.subreddit + ')' }));\n      staticData.seenReddit = posts.map(p => p.data.id).concat(staticData.seenReddit).slice(0, 200);\n    } catch (e) { signals.push({ account: t.account, signal: t.signal, note: 'PARSE ERROR' }); }\n  } else {\n    const text = body.replace(/<script[\\s\\S]*?<\\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();\n    const h = djb2(text);\n    if (staticData.hashes[t.url] && staticData.hashes[t.url] !== h) {\n      signals.push({ account: t.account, signal: t.signal, note: 'Page content changed since last scan - review: ' + t.url });\n    }\n    staticData.hashes[t.url] = h;\n  }\n}\nconst title = signals.length ? ('Account Radar: ' + signals.length + ' signal(s)') : 'Account Radar: all quiet';\nconst lines = signals.map(s => '- [' + s.account + '] ' + s.signal + ': ' + s.note);\nconst ntfyPayload = JSON.stringify({ topic: 'YOUR_NTFY_TOPIC', title: title, message: lines.join('\\n') || 'No changes across monitored account pages.', priority: signals.length ? 4 : 2, tags: [signals.length ? 'rotating_light' : 'white_check_mark'] });\nreturn [{ json: { signalCount: signals.length, signals, ntfyPayload } }];"
+      }
+    },
+    {
+      "id": "ntfy-radar",
+      "name": "Alert: Account Signals",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://ntfy.sh",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.ntfyPayload }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Weekday 8am Scan": {
+      "main": [
+        [
+          {
+            "node": "Build Target List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Kick": {
+      "main": [
+        [
+          {
+            "node": "Build Target List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Target List": {
+      "main": [
+        [
+          {
+            "node": "Fetch Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Page": {
+      "main": [
+        [
+          {
+            "node": "Diff vs Last Run + Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Diff vs Last Run + Alert": {
+      "main": [
+        [
+          {
+            "node": "Alert: Account Signals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Toronto"
+  },
+  "pinData": {}
+}
